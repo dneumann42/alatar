@@ -17,6 +17,55 @@ fi
 _module_exec_stack=()
 _module_status_visiting=()
 
+function _module_all {
+    find "$ALATAR_MODULES_HOME" -type d \( -name '_*' -o -name '.*' \) -prune -o -type d -printf '%P\n' | grep -v '^$' | sort
+}
+
+function _module_find {
+    local name=$1 ref
+    case $name in
+        ''|'..'|'../'*|*'/..'|'/'*) return 1 ;;
+    esac
+    case $name in
+        _*|*/_*|.*|*/.*) return 1 ;;
+    esac
+    if [[ -d $ALATAR_MODULES_HOME/$name ]]; then
+        printf '%s\n' "$name"
+        return 0
+    fi
+    while IFS= read -r ref; do
+        if [[ ${ref##*/} == "$name" ]]; then
+            printf '%s\n' "$ref"
+            return 0
+        fi
+    done < <(_module_all)
+    return 1
+}
+
+function _module_resolve {
+    local ref
+    ref="$(_module_find "$1")" && { printf '%s\n' "$ref"; return 0; }
+    echo "Unknown module: $1" >&2
+    return 1
+}
+
+function _module_submodules {
+    local dir="$ALATAR_MODULES_HOME/$1" sub
+    [[ -d $dir ]] || return 0
+    while IFS= read -r sub; do
+        printf '%s/%s\n' "$1" "$sub"
+    done < <(find "$dir" -mindepth 1 -maxdepth 1 -type d ! -name '_*' ! -name '.*' -printf '%P\n' | sort)
+}
+
+function _module_entry_kind {
+    case $1 in
+        deps|dependencies) printf '%s\n' deps ;;
+        packages|files|repos|tidy|vars|sysunits|xdgdirs|mimeapps|userunits) printf '%s\n' "$1" ;;
+        *.service|*.path|*.timer|*.target) printf '%s\n' units ;;
+        *) return 1 ;;
+    esac
+}
+
 # List installed modules.
 #
 # Usage: alatar module list [--all]
@@ -24,7 +73,7 @@ _module_status_visiting=()
 # Options:
 #   --all    Also list disabled modules.
 function module_list_subcommand {
-    printf '%s\n' "$ALATAR_MODULES_HOME"/*/ | xargs -d '\n' -r basename -a
+    _module_all
 }
 
 # Install a module.
@@ -54,13 +103,20 @@ function _module_deps_of {
 }
 
 function _module_entry_list {
-    local dir="$ALATAR_MODULES_HOME/$1" names
-    names="$(find "$dir" -maxdepth 1 -type f -printf '%P\n' | sort | grep -vx 'README.md' || true)"
-    if [[ $names ]] && printf '%s\n' "$names" | grep -qx dependencies && printf '%s\n' "$names" | grep -qx deps; then
-        names="$(printf '%s\n' "$names" | grep -vx deps)"
-    fi
-    [[ $names ]] || return 0
-    printf '%s\n' "$names" | sed -E 's/^dependencies$/deps\t&/; t; s/^(.+)$/\1\t\1/' | sed -E "s|^([^\t]+\t)|\1$dir/|"
+    local dir="$ALATAR_MODULES_HOME/$1" file name kind key s
+    local -i dup
+    local -a seen=()
+    while IFS= read -r file; do
+        name=${file##*/}
+        case $name in '_'*|'.'*) continue ;; esac
+        kind="$(_module_entry_kind "$name")" || continue
+        if [[ $kind == units ]]; then key=$name; else key=$kind; fi
+        dup=0
+        for s in "${seen[@]}"; do [[ $s == "$key" ]] && dup=1; done
+        ((dup)) && continue
+        seen+=("$key")
+        printf '%s\t%s\n' "$kind" "$file"
+    done < <(find "$dir" -maxdepth 1 -type f | sort)
 }
 
 function _require_module {
@@ -69,11 +125,6 @@ function _require_module {
     return 1
 }
 
-function _require_dep {
-    [[ -d $ALATAR_MODULES_HOME/$1 ]] && return 0
-    echo "Unknown dependency module '$1' of '$2'" >&2
-    return 1
-}
 
 function _module_status_file {
     local cache_home="${ALATAR_CACHE_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}}"
@@ -137,6 +188,16 @@ function module_status {
             *) any_pending=1 ;;
         esac
     done <<< "$list"
+    local sub
+    while IFS= read -r sub; do
+        any=1
+        st="$(module_status "$sub")"
+        case $st in
+            done) any_done=1 ;;
+            failed) any_failed=1 ;;
+            *) any_pending=1; [[ $st == partial ]] && any_done=1 ;;
+        esac
+    done < <(_module_submodules "$module")
     unset '_module_status_visiting[-1]'
     local result
     if ((any_failed)); then
@@ -153,19 +214,23 @@ function module_status {
 }
 
 function module_status_deps {
-    local module=$3 dep seen st result=done
+    local module=$3 dep seen st ref result=done
     local -a deps=()
     mapfile -t deps < <(_module_deps_of "$module")
     for dep in "${deps[@]}"; do
-        _require_dep "$dep" "$module" || { printf '%s\n' failed; return 1; }
+        ref="$(_module_find "$dep")" || {
+            echo "Unknown dependency module '$dep' of '$module'" >&2
+            printf '%s\n' failed
+            return 1
+        }
         for seen in "${_module_status_visiting[@]}"; do
-            if [[ $seen == "$dep" ]]; then
-                echo "Dependency cycle detected at module: $dep" >&2
+            if [[ $seen == "$ref" ]]; then
+                echo "Dependency cycle detected at module: $ref" >&2
                 printf '%s\n' failed
                 return 1
             fi
         done
-        st="$(module_status "$dep")"
+        st="$(module_status "$ref")"
         case $st in
             done) ;;
             failed) result=failed ;;
@@ -181,12 +246,15 @@ function module_status_tidy { _module_status_marker "$@"; }
 function module_exec_tidy { echo "TIDY!!!"; }
 
 function module_exec_deps {
-    local module=$3 dep
+    local module=$3 dep ref
     local -a deps=()
     mapfile -t deps < <(_module_deps_of "$module")
     for dep in "${deps[@]}"; do
-        _require_dep "$dep" "$module" || return 1
-        exec_entries "$dep" || return 1
+        ref="$(_module_find "$dep")" || {
+            echo "Unknown dependency module '$dep' of '$module'" >&2
+            return 1
+        }
+        exec_entries "$ref" || return 1
     done
 }
 
@@ -198,7 +266,7 @@ function _module_exec_entry {
         return 1
     fi
     st="$(_module_entry_status "$module" "$entry" "$file" 2>/dev/null)"
-    if [[ $st == done ]]; then
+    if [[ $st == done && $entry != vars ]]; then
         echo "module $module: $entry already done, skipping" >&2
         return 0
     fi
@@ -212,8 +280,8 @@ function _module_exec_entry {
 }
 
 function exec_entries {
-    local module=$1
-    _require_module "$module" || return 1
+    local module
+    module="$(_module_resolve "$1")" || return 1
     local seen
     for seen in "${_module_exec_stack[@]}"; do
         if [[ $seen == "$module" ]]; then
@@ -222,18 +290,26 @@ function exec_entries {
         fi
     done
     _module_exec_stack+=("$module")
-    local list entry file
+    local list entry file kind rawfile rawname sub
     local -i rc=0
     list="$(_module_entry_list "$module")"
-    while IFS=$'\t' read -r entry file; do
-        [[ $entry == deps ]] || continue
-        _module_exec_entry "$module" "$entry" "$file" || { rc=1; break; }
-    done <<< "$list"
-    if ((rc == 0)); then
+    while IFS= read -r rawfile; do
+        rawname=${rawfile##*/}
+        case $rawname in '_'*|'.'*|'README.md') continue ;; esac
+        _module_entry_kind "$rawname" >/dev/null || echo "module $module: ignoring unknown file $rawname" >&2
+    done < <(find "$ALATAR_MODULES_HOME/$module" -maxdepth 1 -type f | sort)
+    local -a order=(deps repos packages vars files xdgdirs mimeapps sysunits units userunits tidy)
+    for kind in "${order[@]}"; do
+        ((rc == 0)) || break
         while IFS=$'\t' read -r entry file; do
-            [[ -n $entry && $entry != deps ]] || continue
+            [[ $entry == "$kind" ]] || continue
             _module_exec_entry "$module" "$entry" "$file" || { rc=1; break; }
         done <<< "$list"
+    done
+    if ((rc == 0)); then
+        while IFS= read -r sub; do
+            exec_entries "$sub" || { rc=1; break; }
+        done < <(_module_submodules "$module")
     fi
     unset '_module_exec_stack[-1]'
     return $rc
@@ -245,7 +321,12 @@ function exec_entries {
 # Usage: alatar module run <name>
 function module_run_subcommand {
     _one_arg "module run" "$@" || return
-    exec_entries "$1"
+    local module
+    module="$(_module_resolve "$1")" || return 1
+    exec_entries "$module" || return 1
+    if _has_fn _units_start_session; then
+        _units_start_session || return 1
+    fi
 }
 
 # Show the status of a module and each of its subtasks.

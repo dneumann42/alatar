@@ -158,3 +158,12 @@ function _kv_commands {
         i=$((i + 1))
     done
 }
+function _kv_parse {
+    sed -E 's/^[ \t]+//; s/[ \t]+$//' "$1" | while IFS= read -r line || [[ -n $line ]]; do
+        case $line in
+            '') printf '\n' ;;
+            '#'* ) ;;
+            *) _kv_entry "$line" ;;
+        esac
+    done
+}

@@ -11,6 +11,7 @@ source "$alatar_lib_dir/base.sh"
 source "$alatar_lib_dir/kv.sh"
 source "$alatar_lib_dir/dispatch.sh"
 source "$alatar_lib_dir/module.sh"
+source "$alatar_lib_dir/install.sh"
 source "$alatar_lib_dir/director.sh"
 
 alatar_lib_init "$alatar_script"

@@ -7,8 +7,13 @@ function module_exec_files {
     local file=$1 module_dir cmd arg1 arg2 target src out
     module_dir="$(dirname -- "$file")"
     out="$(_kv_commands "$file" directory 'file:content?' 'link:to')" || return $?
-    while IFS=$'\t' read -r cmd arg1 arg2; do
-        [[ -n $cmd ]] || continue
+    local line rest
+    while IFS= read -r line; do
+        [[ -n $line ]] || continue
+        cmd=${line%%$'\t'*}
+        rest=${line#*$'\t'}
+        arg1=${rest%%$'\t'*}
+        if [[ $rest == *$'\t'* ]]; then arg2=${rest#*$'\t'}; else arg2=""; fi
         case $cmd in
             directory)
                 target="$(_expand_path "$arg1" "$module_dir")"
@@ -19,7 +24,7 @@ function module_exec_files {
                 if [[ -e $target || -L $target ]]; then continue; fi
                 mkdir -p -- "$(dirname -- "$target")" || return 1
                 if [[ -n $arg2 ]]; then
-                    printf '%s\n' "$arg2" > "$target" || return 1
+                    printf '%b\n' "$(_expand_vars "$arg2")" > "$target" || return 1
                 else
                     : > "$target" || return 1
                 fi

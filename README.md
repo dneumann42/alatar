@@ -15,8 +15,10 @@ dependency order, skipping work already done.
   help (docs are the comment blocks above command functions).
 - `lib/module.sh` — `module list|add|run|status`, dependency
   resolution, per-subtask status.
-- `lib/module-tasks/` — one script per subtask kind:
-  `packages.sh`, `files.sh`, `repos.sh` (tidy lives in module.sh).
+- `lib/module-tasks/` — one script per subtask kind: `packages.sh`,
+  `files.sh`, `repos.sh`, `units.sh`, `sysunits.sh`, `vars.sh`,
+  `xdgdirs.sh`, `mimeapps.sh`, `userunits.sh`
+  (tidy lives in module.sh).
 - `lib/director.sh` — placeholder command.
 
 ## Usage
@@ -29,6 +31,12 @@ dependency order, skipping work already done.
 
 `module run` executes a module's `deps` first: every module named
 there runs fully (recursively) before this module's own task files.
+Subdirectories are submodules: `desktop` runs `desktop/bluetooth`,
+`desktop/email`, and so on after its own files, and any module can be
+named by path (`desktop/bluetooth`) or by its unique bare name
+(`bluetooth`). Directories and files starting with `_` or `.` are
+ignored everywhere (payload trees like `_config`); names ending
+`.service`, `.timer`, `.path`, or `.target` are user units.
 Subtasks whose status is `done` are skipped. `module status` prints
 each subtask's status plus the module aggregate (`done`, `partial`,
 `pending`, `failed`) and exits 0 only when done.
@@ -57,6 +65,15 @@ Elevation: helpers that need root go through `_sudo` in base.sh,
 which prompts once per credential window and is a no-op when
 already root. Commands that elevate themselves (paru, makepkg)
 must never be wrapped.
+
+## Testing
+
+    make test   # hermetic smoke harness (fake pacman/paru/systemd, sandbox HOME)
+    make vm     # boot a plain Arch VM; config seed bootstraps it
+
+The smoke harness mounts this checkout at `$HOME/.alatar` and a copy of
+`~/.config/alatar2` at `$HOME/.config/alatar` in a sandbox HOME, then
+proves the whole module tree runs end to end there.
 
 ## Environment
 

@@ -18,8 +18,18 @@ function _one_arg {
 
 function _sudo {
     ((EUID == 0)) && { "$@"; return; }
-    sudo -v || return $?
-    sudo "$@"
+    if [[ -t 0 ]] && command -v sudo >/dev/null 2>&1; then
+        sudo -v || return $?
+        if [[ -z ${_sudo_keepalive:-} ]]; then
+            (while kill -0 $$ 2>/dev/null && sudo -n true 2>/dev/null; do sleep 60; done) >/dev/null 2>&1 &
+            _sudo_keepalive=$!
+        fi
+        sudo "$@"
+    elif command -v pkexec >/dev/null 2>&1; then
+        pkexec "$@"
+    else
+        sudo "$@"
+    fi
 }
 
 function _dedupe {
@@ -38,45 +48,62 @@ function _comment_block {
     ((n > 1)) || return 0
     sed -n "1,$((n - 1))p" "$file" | tac | sed -n '/^[ \t]*#/!q; p' | tac | sed -E 's/^[ \t]*#[ \t]?//'
 }
-function _expand_path {
-    local path=$1 base=$2 out="" c name tab=$'\t'
+function _expand_vars {
+    local str=$1 out="" c name
     local -i i j
-    case $path in
-        '~') path=$HOME ;;
-        '~/'*) path=$HOME/${path:2} ;;
-    esac
-    for ((i = 0; i < ${#path}; i++)); do
-        c=${path:i:1}
+    for ((i = 0; i < ${#str}; i++)); do
+        c=${str:i:1}
         if [[ $c == '$' ]]; then
-            if [[ ${path:i+1:1} == '{' ]]; then
+            if [[ ${str:i+1:1} == '{' ]]; then
                 name=""
                 j=$((i + 2))
-                while ((j < ${#path})) && [[ ${path:j:1} != '}' ]]; do
-                    name+=${path:j:1}
+                while ((j < ${#str})) && [[ ${str:j:1} != '}' ]]; do
+                    name+=${str:j:1}
                     j=$((j + 1))
                 done
-                out+=${!name:-}
                 i=$j
             else
                 name=""
                 j=$((i + 1))
-                while ((j < ${#path})) && [[ ${path:j:1} == [A-Za-z0-9_] ]]; do
-                    name+=${path:j:1}
+                while ((j < ${#str})) && [[ ${str:j:1} == [A-Za-z0-9_] ]]; do
+                    name+=${str:j:1}
                     j=$((j + 1))
                 done
-                if [[ -n $name ]]; then
-                    out+=${!name:-}
-                    i=$((j - 1))
-                else
+                if [[ -z $name ]]; then
                     out+='$'
+                    continue
                 fi
+                i=$((j - 1))
+            fi
+            if [[ -n ${!name:-} ]]; then
+                out+=${!name}
+            else
+                case $name in
+                    ALATAR_MODULES_HOME) out+=$HOME/.config/alatar ;;
+                    XDG_CONFIG_HOME) out+=$HOME/.config ;;
+                    XDG_DATA_HOME) out+=$HOME/.local/share ;;
+                    XDG_CACHE_HOME) out+=$HOME/.cache ;;
+                esac
             fi
         else
             out+=$c
         fi
     done
+    printf '%s
+' "$out"
+}
+
+function _expand_path {
+    local path=$1 base=$2 out
+    case $path in
+        '~') path=$HOME ;;
+        '~/'*) path=$HOME/${path:2} ;;
+    esac
+    out="$(_expand_vars "$path")"
     case $out in
-        /*) printf '%s\n' "$out" ;;
-        *) printf '%s/%s\n' "$base" "$out" ;;
+        /*) printf '%s
+' "$out" ;;
+        *) printf '%s/%s
+' "$base" "$out" ;;
     esac
 }
