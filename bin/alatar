@@ -1,2 +1,37 @@
 #!/usr/bin/env bash
 
+alatar_script="${BASH_SOURCE[0]}"
+alatar_dir="$(cd -- "$(dirname -- "$alatar_script")" && pwd)"
+alatar_lib_dir="$alatar_dir/../lib"
+
+export ALATAR_HOME="${ALATAR_HOME:-"$alatar_dir"}"
+export ALATAR_MODULES_HOME="${ALATAR_MODULES_HOME:-"$HOME/.config/alatar/"}"
+
+source "$alatar_lib_dir/base.sh"
+source "$alatar_lib_dir/dispatch.sh"
+source "$alatar_lib_dir/module.sh"
+source "$alatar_lib_dir/director.sh"
+
+alatar_lib_init "$alatar_script"
+
+# Show help for a command or subcommand.
+#
+# Usage: alatar help [command...]
+#
+# Examples:
+#   alatar help
+#   alatar help module
+#   alatar help module list
+function help_command {
+    _help_for_args "" "$@"
+}
+
+function start_tui {
+    echo "TUI!"
+}
+
+if [[ $# -eq 0 ]]; then
+    start_tui
+else
+    dispatcher "$@"
+fi
