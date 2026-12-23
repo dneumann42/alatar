@@ -3,24 +3,11 @@ if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
     exit 1
 fi
 
-function _userunits_load {
-    _userunit_names=()
-    local key value line
-    while IFS= read -r line || [[ -n $line ]]; do
-        key=${line%%$'\t'*}
-        value=${line#*$'\t'}
-        case $key in
-            unit) _userunit_names+=("$value") ;;
-            '') [[ -n $value ]] && _userunit_names+=("$value") ;;
-        esac
-    done < <(_kv_parse "$1")
-}
-
 function module_exec_userunits {
-    _userunits_load "$1"
+    _kv_records_load "$1" _userunit unit
     local u
-    for u in "${_userunit_names[@]}"; do
-        if ! _sysunit_valid "$u"; then
+    for u in "${_userunit_unit[@]}"; do
+        if ! _valid_unit_name "$u"; then
             echo "module userunits: invalid systemd unit name '$u'" >&2
             return 1
         fi
@@ -29,21 +16,17 @@ function module_exec_userunits {
 }
 
 function module_status_userunits {
-    _userunits_load "$1"
-    local u enabled
-    for u in "${_userunit_names[@]}"; do
-        if ! _sysunit_valid "$u"; then
+    _kv_records_load "$1" _userunit unit
+    local u
+    for u in "${_userunit_unit[@]}"; do
+        if ! _valid_unit_name "$u"; then
             printf '%s\n' failed
             return 1
         fi
-        enabled="$(systemctl --user is-enabled "$u" 2>/dev/null)"
-        case $enabled in
-            enabled|enabled-runtime|static|alias) ;;
-            *)
-                printf '%s\n' pending
-                return 1
-                ;;
-        esac
+        if ! _unit_enabled user "$u"; then
+            printf '%s\n' pending
+            return 1
+        fi
     done
     printf '%s\n' done
 }

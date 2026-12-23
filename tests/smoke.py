@@ -25,7 +25,7 @@ if tool in {"sudo", "pkexec"}:
         pass
     elif args:
         os.execv(shutil.which(args[0]) or args[0], args)
-elif tool in {"pacman", "paru"}:
+elif tool in {"pacman", "paru", "pakku"}:
     names = args[args.index("--") + 1:] if "--" in args else [a for a in args[1:] if not a.startswith("-")]
     if "-Q" in args:
         code = int(names[0] not in state["packages"]) if names else 1
@@ -90,7 +90,7 @@ def make_tools(root, sub="bin"):
     tools.mkdir(parents=True, exist_ok=True)
     command = write(tools / "fake-tool", TOOL)
     command.chmod(0o755)
-    for name in ("sudo", "pkexec", "pacman", "paru", "flatpak", "git", "makepkg", "systemctl"):
+    for name in ("sudo", "pkexec", "pacman", "paru", "pakku", "flatpak", "git", "makepkg", "systemctl"):
         (tools / name).symlink_to(command)
     return tools
 
@@ -173,10 +173,10 @@ to=~/seed/link.txt
     write(fixtures / "personal/vars",
           "name=TEST_EMAIL\nprompt=Mail\n\nname=TEST_NAME\nprompt=Name\ndefault=Ada\n")
     write(fixtures / "personal/files",
-          'file=~/note.txt\ncontent="mail=$TEST_EMAIL name=$TEST_NAME!"\n')
+          'file=~/note.txt\ncontent="mail=$TEST_EMAIL name=$TEST_NAME!"\n'
+          "mime=text/html\ndefault=waterfox.desktop\n\n"
+          "mime=application/pdf\ndefault=org.pwmt.zathura-pdf-mupdf.desktop\n")
     write(fixtures / "personal/xdgdirs", "")
-    write(fixtures / "personal/mimeapps",
-          "mime=text/html\ndefault=waterfox.desktop\n\nmime=application/pdf\ndefault=org.pwmt.zathura-pdf-mupdf.desktop\n")
     write(fixtures / "personal/userunits", "unit=ssh-agent.socket\n")
     write(fixtures / "cycle/deps", "other\n")
     write(fixtures / "other/deps", "cycle\n")
@@ -223,11 +223,11 @@ to=~/seed/link.txt
     assert {"fixture-core", "fixture-two", "fixture-desktop"} <= set(st["packages"]), st
     calls = tool_log(state)
     assert privileged(calls, ["pacman", "-S", "--needed", "--noconfirm", "--", "fixture-core"]), calls
-    paru_args = ["paru", "-S", "--needed", "--noconfirm", "--skipreview", "--noprovides", "--useask",
-                 "--assume-installed", "scenefx0.5", "--assume-installed", "mopidy=4.0.0", "--"]
-    assert paru_args + ["fixture-two"] in calls, calls
-    assert paru_args + ["fixture-desktop"] in calls, calls
-    assert not any(c[0] in ("sudo", "pkexec") and c[1:2] == ["paru"] for c in calls), calls
+    pakku_args = ["pakku", "-S", "--needed", "--noconfirm",
+                  "--assume-installed", "scenefx0.5", "--assume-installed", "mopidy=4.0.0", "--"]
+    assert pakku_args + ["fixture-two"] in calls, calls
+    assert pakku_args + ["fixture-desktop"] in calls, calls
+    assert not any(c[0] in ("sudo", "pkexec") and c[1:2] == ["pakku"] for c in calls), calls
 
     udir = home / ".config/systemd/user"
     for unit in ("daemon.service", "wallpaper.service", "sway-session.target"):
@@ -262,7 +262,7 @@ to=~/seed/link.txt
     assert "application/pdf=org.pwmt.zathura-pdf-mupdf.desktop" in mimeapps, mimeapps
     assert ["systemctl", "--user", "enable", "ssh-agent.socket"] in tool_log(state)
     personal_status = cli(binary, env, "module", "status", "personal").stdout
-    for kind in ("xdgdirs", "mimeapps", "userunits"):
+    for kind in ("xdgdirs", "userunits"):
         assert f"{kind}: done" in personal_status, personal_status
 
     shutil.rmtree(home / ".cache/alatar", ignore_errors=True)

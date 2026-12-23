@@ -4,51 +4,17 @@ if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
 fi
 
 function _repos_load {
-    _repo_names=()
-    _repo_includes=()
-    _repo_servers=()
-    local file=$1 key value name="" include="" server=""
-    while IFS= read -r line || [[ -n $line ]]; do
-        key=${line%%$'\t'*}
-        value=${line#*$'\t'}
-        case $key in
-            '')
-                if [[ -n $value && -z $name ]]; then
-                    _repo_names+=("$value")
-                    _repo_includes+=("")
-                    _repo_servers+=("")
-                elif [[ -n $name ]]; then
-                    _repo_names+=("$name")
-                    _repo_includes+=("$include")
-                    _repo_servers+=("$server")
-                    name=""
-                    include=""
-                    server=""
-                fi
-                ;;
-            name) name=$value ;;
-            include) include=$value ;;
-            server) server=$value ;;
-        esac
-    done < <(_kv_parse "$file"; printf '\n')
-}
-
-function _repo_trimmed {
-    local line=$1
-    while [[ $line == ' '* ]]; do line=${line:1}; done
-    while [[ $line == *' ' ]]; do line=${line%?}; done
-    printf '%s\n' "$line"
+    _kv_records_load "$1" _repo name
 }
 
 function _repo_section_index {
-    local want=$1 mode=$2 i t low target
+    local want=$1 mode=$2 i target low
     target="[${want,,}]"
     for ((i = 0; i < ${#_repo_conf_lines[@]}; i++)); do
-        t="$(_repo_trimmed "${_repo_conf_lines[i]}")"
-        low=${t,,}
+        _trim_spaces "${_repo_conf_lines[i]}"
+        low=${_trimmed,,}
         case $mode in
             active) [[ $low == "$target"* ]] && { printf '%s\n' "$i"; return 0; } ;;
-            commented) [[ $low == "#$target"* ]] && { printf '%s\n' "$i"; return 0; } ;;
             any) [[ $low == "$target"* || $low == "#$target"* ]] && { printf '%s\n' "$i"; return 0; } ;;
         esac
     done
@@ -56,21 +22,26 @@ function _repo_section_index {
 }
 
 function _repo_directive_key {
-    local t=$1
+    local t=$1 tab=$'\t'
     t=${t%%=*}
-    printf '%s' "$t" | tr -d ' \t' | tr 'A-Z' 'a-z'
+    t=${t// /}
+    t=${t//$tab/}
+    _repo_key=${t,,}
 }
 
 function _repo_enabled {
-    local name=$1 h i t key commented
+    local name=$1 h i commented
     h="$(_repo_section_index "$name" active)" || return 1
     for ((i = h + 1; i < ${#_repo_conf_lines[@]}; i++)); do
-        t="$(_repo_trimmed "${_repo_conf_lines[i]}")"
-        case $t in '['*|'#['*) break ;; esac
+        _trim_spaces "${_repo_conf_lines[i]}"
+        case $_trimmed in '['*|'#['*) break ;; esac
         commented=0
-        if [[ $t == '#'* ]]; then commented=1; t=${t:1}; t="$(_repo_trimmed "$t")"; fi
-        key="$(_repo_directive_key "$t")"
-        if ((commented == 0)) && { [[ $key == include || $key == server ]]; }; then
+        if [[ $_trimmed == '#'* ]]; then
+            commented=1
+            _trim_spaces "${_trimmed:1}"
+        fi
+        _repo_directive_key "$_trimmed"
+        if ((commented == 0)) && { [[ $_repo_key == include || $_repo_key == server ]]; }; then
             return 0
         fi
     done
@@ -79,21 +50,25 @@ function _repo_enabled {
 
 function _repo_enable {
     local name=$1 include=${2:-/etc/pacman.d/mirrorlist} server=$3
-    local h i t key commented mirrors=0 mirror
+    local h i commented mirrors=0 mirror
+    local -i last
     _repo_enabled "$name" && return 0
     if h="$(_repo_section_index "$name" any)"; then
-        t="$(_repo_trimmed "${_repo_conf_lines[h]}")"
-        if [[ $t == '#'* ]]; then
+        _trim_spaces "${_repo_conf_lines[h]}"
+        if [[ $_trimmed == '#'* ]]; then
             _repo_conf_lines[h]=${_repo_conf_lines[h]/\#}
             _repo_changed=1
         fi
         for ((i = h + 1; i < ${#_repo_conf_lines[@]}; i++)); do
-            t="$(_repo_trimmed "${_repo_conf_lines[i]}")"
-            case $t in '['*|'#['*) break ;; esac
+            _trim_spaces "${_repo_conf_lines[i]}"
+            case $_trimmed in '['*|'#['*) break ;; esac
             commented=0
-            if [[ $t == '#'* ]]; then commented=1; t=${t:1}; t="$(_repo_trimmed "$t")"; fi
-            key="$(_repo_directive_key "$t")"
-            if [[ $key == include || $key == server ]]; then
+            if [[ $_trimmed == '#'* ]]; then
+                commented=1
+                _trim_spaces "${_trimmed:1}"
+            fi
+            _repo_directive_key "$_trimmed"
+            if [[ $_repo_key == include || $_repo_key == server ]]; then
                 if ((commented)); then
                     _repo_conf_lines[i]=${_repo_conf_lines[i]/\#}
                     _repo_changed=1
@@ -109,8 +84,9 @@ function _repo_enable {
             _repo_changed=1
         fi
     else
-        local -i last=${#_repo_conf_lines[@]}
-        if ((last > 0)) && [[ -n $(_repo_trimmed "${_repo_conf_lines[last - 1]}") ]]; then
+        last=${#_repo_conf_lines[@]}
+        _trim_spaces "${_repo_conf_lines[last - 1]:-}"
+        if ((last > 0)) && [[ -n $_trimmed ]]; then
             _repo_conf_lines+=("")
         fi
         _repo_conf_lines+=("[$name]")
@@ -129,30 +105,23 @@ function module_exec_repos {
     local -a added=()
     local name tmp=""
     _repos_load "$file" || return 1
-    ((${#_repo_names[@]})) || return 0
+    ((_repo_count)) || return 0
     if [[ ! -f $conf ]]; then
         echo "module repos: missing pacman configuration: $conf" >&2
         return 1
     fi
-    for ((i = 0; i < ${#_repo_names[@]}; i++)); do
-        name=${_repo_names[i]}
-        case $name in
-            ''|*[!A-Za-z0-9._+-]*)
-                echo "module repos: invalid repository name '$name'" >&2
-                return 1
-                ;;
-        esac
-        if ((${#name} > 64)); then
-            echo "module repos: invalid repository name '$name'" >&2
+    for ((i = 0; i < _repo_count; i++)); do
+        if ! _valid_name "${_repo_name[i]}"; then
+            echo "module repos: invalid repository name '${_repo_name[i]}'" >&2
             return 1
         fi
     done
     mapfile -t _repo_conf_lines < "$conf"
     _repo_changed=0
-    for ((i = 0; i < ${#_repo_names[@]}; i++)); do
+    for ((i = 0; i < _repo_count; i++)); do
         changed_before=$_repo_changed
-        _repo_enable "${_repo_names[i]}" "${_repo_includes[i]}" "${_repo_servers[i]}" || return 1
-        ((_repo_changed > changed_before)) && added+=("${_repo_names[i]}")
+        _repo_enable "${_repo_name[i]}" "${_repo_include[i]}" "${_repo_server[i]}" || return 1
+        ((_repo_changed > changed_before)) && added+=("${_repo_name[i]}")
     done
     ((_repo_changed)) || return 0
     if [[ ! -f $conf.alatar ]]; then
@@ -188,8 +157,9 @@ function module_status_repos {
         return 1
     fi
     mapfile -t _repo_conf_lines < "$conf"
-    for name in "${_repo_names[@]}"; do
-        if ! _repo_enabled "$name"; then
+    local -i i
+    for ((i = 0; i < _repo_count; i++)); do
+        if ! _repo_enabled "${_repo_name[i]}"; then
             printf '%s\n' pending
             return 1
         fi

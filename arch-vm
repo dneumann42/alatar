@@ -101,7 +101,7 @@ users:
     shell: /bin/bash
     lock_passwd: false
     plain_text_passwd: arch
-    sudo: 'ALL=(ALL) NOPASSWD:ALL'
+    sudo: 'ALL=(ALL) ALL'
 ssh_pwauth: false
 bootcmd:
   - [systemctl, stop, --no-block, systemd-time-wait-sync.service]
@@ -134,6 +134,22 @@ bootcmd:
             printf '%s' "$sum" > "$stamp"
             ;;
     esac
+    if [ ! -f /etc/systemd/system/getty@tty1.service.d/autologin.conf ]; then
+        mkdir -p /etc/systemd/system/getty@tty1.service.d
+        mkdir -p /etc/systemd/system/serial-getty@ttyS0.service.d
+        cat > /etc/systemd/system/getty@tty1.service.d/autologin.conf <<'AUTOLOGIN'
+    [Service]
+    ExecStart=
+    ExecStart=-/sbin/agetty --autologin arch --noclear %I $TERM
+    AUTOLOGIN
+        cat > /etc/systemd/system/serial-getty@ttyS0.service.d/autologin.conf <<'AUTOLOGIN'
+    [Service]
+    ExecStart=
+    ExecStart=-/sbin/agetty --autologin arch --keep-baud 115200,38400,9600 %I $TERM
+    AUTOLOGIN
+        systemctl daemon-reload
+        systemctl restart getty@tty1.service serial-getty@ttyS0.service || true
+    fi
 runcmd:
   - |
     set -e
@@ -266,6 +282,8 @@ if [[ -r /dev/kvm && -w /dev/kvm ]]; then
 fi
 
 printf '%s\n' 'VM auto-logs in as arch. The live checkout is at /mnt/alatar.' \
+    'Serial console is this terminal (host scrollback works; Ctrl-A c toggles monitor).' \
+    'Run ~/.alatar/bin/alatar install in this terminal when it autologins.' \
     'For an older guest, mount it with:' \
     '  sudo mkdir -p /mnt/alatar && sudo mount -t 9p -o ro,trans=virtio,version=9p2000.L,cache=none alatar /mnt/alatar'
 exec qemu-system-x86_64 \

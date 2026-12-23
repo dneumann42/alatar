@@ -60,7 +60,7 @@ function _module_submodules {
 function _module_entry_kind {
     case $1 in
         deps|dependencies) printf '%s\n' deps ;;
-        packages|files|repos|tidy|vars|sysunits|xdgdirs|mimeapps|userunits) printf '%s\n' "$1" ;;
+        packages|files|repos|tidy|vars|sysunits|xdgdirs|userunits) printf '%s\n' "$1" ;;
         *.service|*.path|*.timer|*.target) printf '%s\n' units ;;
         *) return 1 ;;
     esac
@@ -298,7 +298,7 @@ function exec_entries {
         case $rawname in '_'*|'.'*|'README.md') continue ;; esac
         _module_entry_kind "$rawname" >/dev/null || echo "module $module: ignoring unknown file $rawname" >&2
     done < <(find "$ALATAR_MODULES_HOME/$module" -maxdepth 1 -type f | sort)
-    local -a order=(deps repos packages vars files xdgdirs mimeapps sysunits units userunits tidy)
+    local -a order=(deps repos packages vars files xdgdirs sysunits units userunits tidy)
     for kind in "${order[@]}"; do
         ((rc == 0)) || break
         while IFS=$'\t' read -r entry file; do

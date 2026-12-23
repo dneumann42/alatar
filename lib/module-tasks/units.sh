@@ -86,20 +86,16 @@ function module_exec_units {
 }
 
 function module_status_units {
-    local file=$1 name=${1##*/} enabled
+    local file=$1 name=${1##*/}
     local dest="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$name"
     if [[ ! -f $dest ]] || ! cmp -s -- "$file" "$dest"; then
         printf '%s\n' pending
         return 1
     fi
-    enabled="$(systemctl --user is-enabled "$name" 2>/dev/null)"
-    case $enabled in
-        enabled|enabled-runtime|static|alias) ;;
-        *)
-            printf '%s\n' pending
-            return 1
-            ;;
-    esac
+    if ! _unit_enabled user "$name"; then
+        printf '%s\n' pending
+        return 1
+    fi
     if _unit_session_bound "$name" "$file" && ! _session_live; then
         printf '%s\n' done
         return 0
@@ -108,7 +104,7 @@ function module_status_units {
         printf '%s\n' done
         return 0
     fi
-    if [[ $(systemctl --user is-active "$name" 2>/dev/null) == active ]]; then
+    if _unit_active user "$name"; then
         printf '%s\n' done
     else
         printf '%s\n' pending

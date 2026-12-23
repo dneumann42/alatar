@@ -4,29 +4,19 @@ if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
 fi
 
 function _vars_load {
-    _var_names=()
-    _var_prompts=()
-    _var_defaults=()
-    local file=$1 key value name="" prompt="" def=""
-    while IFS= read -r line || [[ -n $line ]]; do
-        key=${line%%$'\t'*}
-        value=${line#*$'\t'}
-        case $key in
-            '')
-                if [[ -n $name ]]; then
-                    _var_names+=("$name")
-                    _var_prompts+=("$prompt")
-                    _var_defaults+=("$def")
-                    name=""
-                    prompt=""
-                    def=""
-                fi
-                ;;
-            name) name=$value ;;
-            prompt) prompt=$value ;;
-            default) def=$value ;;
-        esac
-    done < <(_kv_parse "$file"; printf '\n')
+    _kv_records_load "$1" _var
+    local -a _names=() _prompts=() _defaults=()
+    local -i i
+    for ((i = 0; i < _var_count; i++)); do
+        [[ -n ${_var_name[i]} ]] || continue
+        _names+=("${_var_name[i]}")
+        _prompts+=("${_var_prompt[i]}")
+        _defaults+=("${_var_default[i]}")
+    done
+    _var_name=("${_names[@]}")
+    _var_prompt=("${_prompts[@]}")
+    _var_default=("${_defaults[@]}")
+    _var_count=${#_names[@]}
 }
 
 function _vars_file {
@@ -61,19 +51,19 @@ function module_exec_vars {
     _vars_load "$1" || return 1
     local -i i
     local name value source
-    for ((i = 0; i < ${#_var_names[@]}; i++)); do
-        name=${_var_names[i]}
+    for ((i = 0; i < _var_count; i++)); do
+        name=${_var_name[i]}
         [[ -n ${!name:-} ]] && continue
         value=""
         source=""
         if value="$(_vars_file_value "$name")"; then
             source=file
         elif [[ -t 0 ]]; then
-            read -r -p "${_var_prompts[i]}: " value </dev/tty || value=""
-            [[ -n $value ]] || value=${_var_defaults[i]}
+            read -r -p "${_var_prompt[i]}: " value </dev/tty || value=""
+            [[ -n $value ]] || value=${_var_default[i]}
             source=prompt
         else
-            value=${_var_defaults[i]}
+            value=${_var_default[i]}
             source=default
         fi
         if [[ -z $value ]]; then
@@ -90,9 +80,9 @@ function module_exec_vars {
 function module_status_vars {
     _vars_load "$1" || { printf '%s\n' failed; return 1; }
     local -i i
-    for ((i = 0; i < ${#_var_names[@]}; i++)); do
-        if [[ -n ${!_var_names[i]:-} ]]; then continue; fi
-        if _vars_file_value "${_var_names[i]}" >/dev/null; then continue; fi
+    for ((i = 0; i < _var_count; i++)); do
+        if [[ -n ${!_var_name[i]:-} ]]; then continue; fi
+        if _vars_file_value "${_var_name[i]}" >/dev/null; then continue; fi
         printf '%s\n' pending
         return 1
     done

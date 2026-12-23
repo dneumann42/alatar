@@ -17,7 +17,7 @@ dependency order, skipping work already done.
   resolution, per-subtask status.
 - `lib/module-tasks/` — one script per subtask kind: `packages.sh`,
   `files.sh`, `repos.sh`, `units.sh`, `sysunits.sh`, `vars.sh`,
-  `xdgdirs.sh`, `mimeapps.sh`, `userunits.sh`
+  `xdgdirs.sh`, `userunits.sh`
   (tidy lives in module.sh).
 - `lib/director.sh` — placeholder command.
 
@@ -63,12 +63,12 @@ makes every module look pending again.
 
 Elevation: helpers that need root go through `_sudo` in base.sh,
 which prompts once per credential window and is a no-op when
-already root. Commands that elevate themselves (paru, makepkg)
+already root. Commands that elevate themselves (pakku, makepkg)
 must never be wrapped.
 
 ## Testing
 
-    make test   # hermetic smoke harness (fake pacman/paru/systemd, sandbox HOME)
+    make test   # hermetic smoke harness (fake pacman/pakku/systemd, sandbox HOME)
     make vm     # boot a plain Arch VM; config seed bootstraps it
 
 The smoke harness mounts this checkout at `$HOME/.alatar` and a copy of

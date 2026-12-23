@@ -167,3 +167,56 @@ function _kv_parse {
         esac
     done
 }
+
+function _kv_records_load {
+    local file=$1 prefix=$2 bare=${3:-} key value line k
+    local -A rec=() seen_keys=()
+    local -a _keys=()
+    local _stale
+    while IFS= read -r _stale; do unset "$_stale"; done < <(compgen -v "${prefix}_")
+    local -n _count=${prefix}_count
+    _count=0
+    function _kv_flush_record {
+        ((${#rec[@]})) || return 0
+        local k
+        local -n arr
+        for k in "${_keys[@]}"; do
+            declare -n arr=${prefix}_${k}
+            arr+=("${rec[$k]:-}")
+        done
+        rec=()
+        _count=$((_count + 1))
+    }
+    while IFS= read -r line || [[ -n $line ]]; do
+        key=${line%%$'\t'*}
+        value=${line#*$'\t'}
+        if [[ -z $line ]]; then
+            _kv_flush_record
+            continue
+        fi
+        if [[ -z $key && -n $bare ]]; then
+            _kv_flush_record
+            key=$bare
+            if [[ -z ${seen_keys[$key]:-} ]]; then
+                seen_keys[$key]=1
+                _keys+=("$key")
+                local -n arr=${prefix}_${key}
+arr=()
+                local -i j
+                for ((j = 0; j < _count; j++)); do arr+=(""); done
+            fi
+            rec[$key]=$value
+            _kv_flush_record
+            continue
+        fi
+        if [[ -z ${seen_keys[$key]:-} ]]; then
+            seen_keys[$key]=1
+            _keys+=("$key")
+            local -n arr=${prefix}_${key}
+arr=()
+            local -i j
+            for ((j = 0; j < _count; j++)); do arr+=(""); done
+        fi
+        rec[$key]=$value
+    done < <(_kv_parse "$file"; printf '\n')
+}

@@ -16,9 +16,13 @@ function _one_arg {
     return 2
 }
 
+function _have_tty {
+    (true < /dev/tty) 2>/dev/null
+}
+
 function _sudo {
     ((EUID == 0)) && { "$@"; return; }
-    if [[ -t 0 ]] && command -v sudo >/dev/null 2>&1; then
+    if _have_tty && command -v sudo >/dev/null 2>&1; then
         sudo -v || return $?
         if [[ -z ${_sudo_keepalive:-} ]]; then
             (while kill -0 $$ 2>/dev/null && sudo -n true 2>/dev/null; do sleep 60; done) >/dev/null 2>&1 &
@@ -106,4 +110,51 @@ function _expand_path {
         *) printf '%s/%s
 ' "$base" "$out" ;;
     esac
+}
+
+function _trim_spaces {
+    _trimmed=$1
+    while [[ $_trimmed == ' '* ]]; do _trimmed=${_trimmed:1}; done
+    while [[ $_trimmed == *' ' ]]; do _trimmed=${_trimmed%?}; done
+}
+
+function _unit_enabled {
+    local out
+    if [[ $1 == user ]]; then
+        out="$(systemctl --user is-enabled "$2" 2>/dev/null)"
+    else
+        out="$(systemctl is-enabled "$2" 2>/dev/null)"
+    fi
+    case $out in
+        enabled|enabled-runtime|static|alias) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+function _unit_active {
+    local out
+    if [[ $1 == user ]]; then
+        out="$(systemctl --user is-active "$2" 2>/dev/null)"
+    else
+        out="$(systemctl is-active "$2" 2>/dev/null)"
+    fi
+    [[ $out == active ]]
+}
+
+function _valid_name {
+    ((${#1} >= 1 && ${#1} <= 64)) || return 1
+    case $1 in
+        *[!A-Za-z0-9._+-]*) return 1 ;;
+    esac
+}
+
+function _valid_unit_name {
+    case $1 in
+        *.service|*.socket|*.target|*.timer|*.path|*.mount|*.swap|*.slice) ;;
+        *) return 1 ;;
+    esac
+    case $1 in
+        *[!A-Za-z0-9._@-]*) return 1 ;;
+    esac
+    [[ -n ${1%%.*} ]]
 }

@@ -6,7 +6,7 @@ fi
 function module_exec_files {
     local file=$1 module_dir cmd arg1 arg2 target src out
     module_dir="$(dirname -- "$file")"
-    out="$(_kv_commands "$file" directory 'file:content?' 'link:to')" || return $?
+    out="$(_kv_commands "$file" directory 'file:content?' 'link:to' 'mime:default')" || return $?
     local line rest
     while IFS= read -r line; do
         [[ -n $line ]] || continue
@@ -28,6 +28,14 @@ function module_exec_files {
                 else
                     : > "$target" || return 1
                 fi
+                ;;
+            mime)
+                command -v xdg-mime >/dev/null 2>&1 || {
+                    echo "module files: xdg-mime not found" >&2
+                    return 1
+                }
+                mkdir -p -- "${XDG_CONFIG_HOME:-$HOME/.config}" || return 1
+                xdg-mime default "$arg2" "$arg1" || return 1
                 ;;
             link)
                 src="$(_expand_path "$arg1" "$module_dir")"
