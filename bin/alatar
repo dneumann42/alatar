@@ -8,6 +8,7 @@ export ALATAR_HOME="${ALATAR_HOME:-"$alatar_dir"}"
 export ALATAR_MODULES_HOME="${ALATAR_MODULES_HOME:-"$HOME/.config/alatar/"}"
 
 source "$alatar_lib_dir/base.sh"
+source "$alatar_lib_dir/kv.sh"
 source "$alatar_lib_dir/dispatch.sh"
 source "$alatar_lib_dir/module.sh"
 source "$alatar_lib_dir/director.sh"

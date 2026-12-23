@@ -7,6 +7,13 @@ if ! declare -F _one_arg >/dev/null 2>&1; then
     source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/base.sh"
 fi
 
+if ! _has_fn module_exec_packages; then
+    for _module_task_file in "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"/module-tasks/*.sh; do
+        source "$_module_task_file"
+    done
+    unset _module_task_file
+fi
+
 _module_exec_stack=()
 _module_status_visiting=()
 
@@ -169,15 +176,9 @@ function module_status_deps {
     [[ $result == done ]]
 }
 
-function module_status_packages { _module_status_marker "$@"; }
-function module_status_files { _module_status_marker "$@"; }
 function module_status_tidy { _module_status_marker "$@"; }
-function module_status_repos { _module_status_marker "$@"; }
 
-function module_exec_packages { echo "PACKAGES!!!"; }
-function module_exec_files { echo "FILES!!!"; }
 function module_exec_tidy { echo "TIDY!!!"; }
-function module_exec_repos { echo "REPOS!!!"; }
 
 function module_exec_deps {
     local module=$3 dep

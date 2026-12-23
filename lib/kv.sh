@@ -1,0 +1,160 @@
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+    echo "lib/kv.sh: source this file, do not execute it" >&2
+    exit 1
+fi
+
+function _kv_items {
+    local raw=$1 item="" pending="" q="" c tab=$'\t'
+    local -i i started=0
+    for ((i = 0; i < ${#raw}; i++)); do
+        c=${raw:i:1}
+        if [[ -n $q ]]; then
+            if [[ $c == "$q" ]]; then
+                q=""
+                started=1
+            elif [[ $q == '"' && $c == '\' ]]; then
+                i=$((i + 1))
+                ((i < ${#raw})) && item+=${raw:i:1}
+                started=1
+            else
+                item+=$c
+                started=1
+            fi
+            continue
+        fi
+        case $c in
+            '"'|"'")
+                q=$c
+                item+=$pending
+                pending=""
+                started=1
+                ;;
+            '\')
+                i=$((i + 1))
+                item+=$pending
+                pending=""
+                ((i < ${#raw})) && item+=${raw:i:1}
+                started=1
+                ;;
+            ',')
+                printf '%s\n' "$item"
+                item=""
+                pending=""
+                started=0
+                ;;
+            ' '|"$tab")
+                ((started)) && pending+=$c
+                ;;
+            *)
+                item+=$pending
+                pending=""
+                started=1
+                item+=$c
+                ;;
+        esac
+    done
+    printf '%s\n' "$item"
+}
+
+function _kv_line_parts {
+    local line=$1 item tab=$'\t'
+    _kv_key=""
+    _kv_values=()
+    while [[ $line == ' '* || $line == "$tab"* ]]; do line=${line:1}; done
+    case $line in
+        ''|'#'*) return 1 ;;
+    esac
+    case $line in
+        *=*)
+            _kv_key=${line%%=*}
+            line=${line#*=}
+            ;;
+    esac
+    while [[ $_kv_key == *' ' || $_kv_key == *"$tab" ]]; do _kv_key=${_kv_key%?}; done
+    while IFS= read -r item; do
+        _kv_values+=("$item")
+    done < <(_kv_items "$line")
+}
+
+function _kv_entry {
+    local item
+    _kv_line_parts "$1" || return 0
+    for item in "${_kv_values[@]}"; do
+        printf '%s\t%s\n' "$_kv_key" "$item"
+    done
+}
+
+function _kv_commands {
+    local file=$1
+    shift
+    local -A required=() optional=()
+    local spec name rest req opt key
+    local -a keys=()
+    for spec in "$@"; do
+        name=${spec%%:*}
+        req=""
+        opt=""
+        case $spec in
+            *:*)
+                rest=${spec#*:}
+                IFS=',' read -ra keys <<< "$rest"
+                for key in "${keys[@]}"; do
+                    case $key in
+                        *'?') opt+="${opt:+,}${key%?}" ;;
+                        *) req+="${req:+,}$key" ;;
+                    esac
+                done
+                ;;
+        esac
+        required[$name]=$req
+        optional[$name]=$opt
+    done
+    local -a lines=()
+    mapfile -t lines < <(sed -E 's/^[ \t]+//; s/[ \t]+$//' "$file")
+    local -i i=0 idx
+    local cmd pairkey is_req have
+    local -a primary=() pairvals=() allkeys=() allreq=()
+    while ((i < ${#lines[@]})); do
+        _kv_line_parts "${lines[i]}" || { i=$((i + 1)); continue; }
+        cmd=$_kv_key
+        if ! [[ -v required[$cmd] ]]; then
+            echo "kv: unknown command '$cmd'" >&2
+            return 1
+        fi
+        primary=("${_kv_values[@]}")
+        allkeys=()
+        allreq=()
+        if [[ -n ${required[$cmd]} ]]; then
+            IFS=',' read -ra keys <<< "${required[$cmd]}"
+            for key in "${keys[@]}"; do allkeys+=("$key"); allreq+=(1); done
+        fi
+        if [[ -n ${optional[$cmd]} ]]; then
+            IFS=',' read -ra keys <<< "${optional[$cmd]}"
+            for key in "${keys[@]}"; do allkeys+=("$key"); allreq+=(0); done
+        fi
+        pairvals=()
+        for idx in "${!allkeys[@]}"; do
+            pairkey=${allkeys[idx]}
+            is_req=${allreq[idx]}
+            have=0
+            if ((i + 1 < ${#lines[@]})) && _kv_line_parts "${lines[i + 1]}" && [[ $_kv_key == "$pairkey" ]]; then
+                have=1
+                pairvals+=("${_kv_values[0]}")
+                i=$((i + 1))
+            elif ((is_req)); then
+                echo "kv: command '$cmd' requires a following '$pairkey'" >&2
+                return 1
+            else
+                pairvals+=("")
+            fi
+        done
+        local v pv
+        for v in "${primary[@]}"; do
+            printf '%s' "$cmd"
+            printf '\t%s' "$v"
+            for pv in "${pairvals[@]}"; do printf '\t%s' "$pv"; done
+            printf '\n'
+        done
+        i=$((i + 1))
+    done
+}
