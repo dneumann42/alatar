@@ -104,6 +104,7 @@ function module_exec_repos {
     local -i i changed_before
     local -a added=()
     local name tmp=""
+    _pacman_unlock
     _repos_load "$file" || return 1
     ((_repo_count)) || return 0
     if [[ ! -f $conf ]]; then
@@ -141,7 +142,7 @@ function module_exec_repos {
     fi
     echo "alatar: enabled pacman repo(s): ${added[*]}"
     if [[ $conf == /etc/pacman.conf ]]; then
-        _sudo pacman -Sy --noconfirm || {
+        _sudo pacman -Sy --noconfirm < <(yes) || {
             echo "module repos: enabled ${added[*]} in $conf, but the database refresh failed (run 'sudo pacman -Sy' yourself)" >&2
             return 1
         }

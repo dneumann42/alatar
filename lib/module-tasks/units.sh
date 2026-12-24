@@ -81,7 +81,8 @@ function module_exec_units {
     elif [[ $kind == target ]]; then
         systemctl --user start "$name" || return 1
     else
-        systemctl --user enable --now "$name" || return 1
+        systemctl --user enable "$name" || return 1
+        systemctl --user start "$name" || echo "warning: $name failed to start; will retry next login" >&2
     fi
 }
 

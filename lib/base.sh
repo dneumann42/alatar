@@ -158,3 +158,9 @@ function _valid_unit_name {
     esac
     [[ -n ${1%%.*} ]]
 }
+
+function _pacman_unlock {
+    if [[ -f /var/lib/pacman/db.lck ]] && ! pgrep -x pacman >/dev/null 2>&1; then
+        _sudo rm -f /var/lib/pacman/db.lck
+    fi
+}

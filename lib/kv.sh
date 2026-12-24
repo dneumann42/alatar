@@ -110,7 +110,7 @@ function _kv_commands {
         optional[$name]=$opt
     done
     local -a lines=()
-    mapfile -t lines < <(sed -E 's/^[ \t]+//; s/[ \t]+$//' "$file")
+    mapfile -t lines < <(_kv_effective_lines "$file")
     local -i i=0 idx
     local cmd pairkey is_req have
     local -a primary=() pairvals=() allkeys=() allreq=()
@@ -158,8 +158,89 @@ function _kv_commands {
         i=$((i + 1))
     done
 }
+function _kv_expand_with {
+    local str=$1
+    local -n _vars=$2
+    local out="" c name
+    local -i i j
+    for ((i = 0; i < ${#str}; i++)); do
+        c=${str:i:1}
+        if [[ $c == '\' && ${str:i+1:1} == '$' ]]; then
+            out+='$'
+            i=$((i + 1))
+            continue
+        fi
+        if [[ $c == '$' ]]; then
+            name=""
+            j=$((i + 1))
+            if [[ ${str:j:1} == '{' ]]; then
+                j=$((i + 2))
+                while ((j < ${#str})) && [[ ${str:j:1} != '}' ]]; do
+                    name+=${str:j:1}
+                    j=$((j + 1))
+                done
+                if ((j < ${#str})); then
+                    if [[ -n ${_vars[$name]+x} ]]; then
+                        out+=${_vars[$name]}
+                    else
+                        out+='${'
+                        out+=$name
+                        out+='}'
+                    fi
+                    i=$j
+                    continue
+                fi
+            else
+                while ((j < ${#str})) && [[ ${str:j:1} == [A-Za-z0-9_] ]]; do
+                    name+=${str:j:1}
+                    j=$((j + 1))
+                done
+                if [[ -n $name ]]; then
+                    if [[ -n ${_vars[$name]+x} ]]; then
+                        out+=${_vars[$name]}
+                    else
+                        out+='$'
+                        out+=$name
+                    fi
+                    i=$((j - 1))
+                    continue
+                fi
+            fi
+        fi
+        out+=$c
+    done
+    printf '%s' "$out"
+}
+
+function _kv_effective_lines {
+    local -A vars=()
+    local -a lines=() kept=()
+    local line name value
+    mapfile -t lines < <(sed -E 's/^[ \t]+//; s/[ \t]+$//' "$1")
+    for line in "${lines[@]}"; do
+        case $line in
+            '$'*'='*)
+                name=${line%%=*}
+                name=${name:1}
+                case $name in
+                    ''|*[!A-Za-z0-9_]*) ;;
+                    *)
+                        value=${line#*=}
+                        vars[$name]="$(_kv_expand_with "$value" vars)"
+                        continue
+                        ;;
+                esac
+                ;;
+        esac
+        kept+=("$line")
+    done
+    for line in "${kept[@]}"; do
+        printf '%s\n' "$(_kv_expand_with "$line" vars)"
+    done
+}
+
 function _kv_parse {
-    sed -E 's/^[ \t]+//; s/[ \t]+$//' "$1" | while IFS= read -r line || [[ -n $line ]]; do
+    _kv_effective_lines "$1" | while IFS= read -r line || [[ -n $line ]]; do
         case $line in
             '') printf '\n' ;;
             '#'* ) ;;

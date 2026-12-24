@@ -27,7 +27,9 @@ if tool in {"sudo", "pkexec"}:
         os.execv(shutil.which(args[0]) or args[0], args)
 elif tool in {"pacman", "paru", "pakku"}:
     names = args[args.index("--") + 1:] if "--" in args else [a for a in args[1:] if not a.startswith("-")]
-    if "-Q" in args:
+    if "-Qk" in args:
+        print(f"{names[0]}: 10 total files, 0 missing files")
+    elif "-Q" in args:
         code = int(names[0] not in state["packages"]) if names else 1
     elif "-U" in args:
         for n in names:
@@ -36,6 +38,14 @@ elif tool in {"pacman", "paru", "pakku"}:
     elif any(a.startswith("-S") for a in args):
         for n in names:
             if n not in state["packages"]: state["packages"].append(n)
+elif tool == "curl":
+    out = args[args.index("-o") + 1]
+    srcdir = Path(os.environ.get("FIXTURE_TAR_DIR", ""))
+    candidate = srcdir / args[-1].rsplit("/", 1)[-1] if str(srcdir) else None
+    if candidate is not None and candidate.exists():
+        Path(out).write_bytes(candidate.read_bytes())
+    else:
+        os.execv("/usr/bin/curl", ["curl", *args])
 elif tool == "flatpak":
     if args and args[0] == "info":
         code = int(args[-1] not in state["apps"])
@@ -90,7 +100,7 @@ def make_tools(root, sub="bin"):
     tools.mkdir(parents=True, exist_ok=True)
     command = write(tools / "fake-tool", TOOL)
     command.chmod(0o755)
-    for name in ("sudo", "pkexec", "pacman", "paru", "pakku", "flatpak", "git", "makepkg", "systemctl"):
+    for name in ("sudo", "pkexec", "pacman", "paru", "pakku", "flatpak", "git", "makepkg", "systemctl", "curl"):
         (tools / name).symlink_to(command)
     return tools
 
@@ -150,9 +160,10 @@ tags=system,test
 
 name=fixture-two
 source=aur
+assume="scenefx0.5,sway=1:1.12-4"
 """)
     write(fixtures / "desktop/deps", "base\n")
-    write(fixtures / "desktop/packages", "name=fixture-desktop\nsource=arch\n")
+    write(fixtures / "desktop/packages", 'name=fixture-desktop\nsource=arch\nassume="scenefx0.5,sway=1:1.12-4"\n')
     write(fixtures / "desktop/files", """directory=~/seed,~/seed/sub
 file=~/seed/personal.txt
 content="hello from alatar"
@@ -178,6 +189,42 @@ to=~/seed/link.txt
           "mime=application/pdf\ndefault=org.pwmt.zathura-pdf-mupdf.desktop\n")
     write(fixtures / "personal/xdgdirs", "")
     write(fixtures / "personal/userunits", "unit=ssh-agent.socket\n")
+    import hashlib
+    import io
+    import tarfile
+
+    def make_tar(version):
+        data = f"#!/bin/sh\necho fixturetest {version}\n".encode()
+        info = tarfile.TarInfo(f"fixture-{version}/bin/fixturetest")
+        info.size = len(data)
+        info.mode = 0o755
+        info.mtime = 0
+        path = root / f"fixture-{version}.tar.xz"
+        with tarfile.open(path, "w:xz") as tf:
+            tf.addfile(info, io.BytesIO(data))
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    tar123 = make_tar("1.2.3")
+    tar124 = make_tar("1.2.4")
+    tar_dir = root / "tarballs"
+    tar_dir.mkdir(exist_ok=True)
+    shutil.copy(root / "fixture-1.2.3.tar.xz", tar_dir)
+    shutil.copy(root / "fixture-1.2.4.tar.xz", tar_dir)
+
+    def write_binary_packages(version, sha):
+        write(fixtures / "bintest/packages", f"""$version={version}
+$sha256={sha}
+
+name=fixturetest
+source=binary
+version=$version
+url=https://fixture.invalid/fixture-$version.tar.xz
+sha256=$sha256
+prefix=~/.local/share/fixture-$version
+""")
+
+    write_binary_packages("1.2.3", tar123)
+
     write(fixtures / "cycle/deps", "other\n")
     write(fixtures / "other/deps", "cycle\n")
     write(fixtures / "brokenlink/files", "link=~/nowhere.txt\n")
@@ -192,6 +239,7 @@ to=~/seed/link.txt
         "ALATAR_MODULES_HOME": str(fixtures),
         "ALATAR_PACMAN_CONF": str(conf),
         "TEST_EMAIL": "smoke@example.test",
+        "FIXTURE_TAR_DIR": str(tar_dir),
     })
     binary = home / ".alatar/bin/alatar"
 
@@ -224,7 +272,7 @@ to=~/seed/link.txt
     calls = tool_log(state)
     assert privileged(calls, ["pacman", "-S", "--needed", "--noconfirm", "--", "fixture-core"]), calls
     pakku_args = ["pakku", "-S", "--needed", "--noconfirm",
-                  "--assume-installed", "scenefx0.5", "--assume-installed", "mopidy=4.0.0", "--"]
+                  "--assume-installed", "scenefx0.5", "--assume-installed", "sway=1:1.12-4", "--"]
     assert pakku_args + ["fixture-two"] in calls, calls
     assert pakku_args + ["fixture-desktop"] in calls, calls
     assert not any(c[0] in ("sudo", "pkexec") and c[1:2] == ["pakku"] for c in calls), calls
@@ -233,7 +281,7 @@ to=~/seed/link.txt
     for unit in ("daemon.service", "wallpaper.service", "sway-session.target"):
         assert (udir / unit).is_file(), unit
     calls = tool_log(state)
-    assert ["systemctl", "--user", "enable", "--now", "daemon.service"] in calls, calls
+    assert ["systemctl", "--user", "enable", "daemon.service"] in calls, calls
     assert ["systemctl", "--user", "enable", "wallpaper.service"] in calls, calls
     assert not any(c[0] == "systemctl" and "wallpaper.service" in c and "start" in c for c in calls), calls
 
@@ -265,6 +313,20 @@ to=~/seed/link.txt
     for kind in ("xdgdirs", "userunits"):
         assert f"{kind}: done" in personal_status, personal_status
 
+    assert "packages: pending" in cli(binary, env, "module", "status", "bintest", expect=1).stdout
+    cli(binary, env, "module", "run", "bintest")
+    ver = subprocess.run([str(home / ".local/bin/fixturetest"), "--version"],
+                         capture_output=True, text=True)
+    assert "1.2.3" in ver.stdout, ver.stdout
+    assert "packages: done" in cli(binary, env, "module", "status", "bintest").stdout
+    write_binary_packages("1.2.4", tar124)
+    cli(binary, env, "module", "run", "bintest")
+    ver = subprocess.run([str(home / ".local/bin/fixturetest"), "--version"],
+                         capture_output=True, text=True)
+    assert "1.2.4" in ver.stdout, ver.stdout
+    target = (home / ".local/bin/fixturetest").resolve()
+    assert "fixture-1.2.4" in str(target), target
+
     shutil.rmtree(home / ".cache/alatar", ignore_errors=True)
     state.unlink(missing_ok=True)
     state.with_suffix(".log").unlink(missing_ok=True)
@@ -276,6 +338,7 @@ to=~/seed/link.txt
     assert "alatar install: module bogus failed" in again.stderr, again.stderr
     bad = cli(binary, env, "install", "nosuchmod", expect=1)
     assert "Unknown module: nosuchmod" in bad.stderr, bad.stderr
+
 
     cycle = cli(binary, env, "module", "run", "cycle", expect=1)
     assert "Dependency cycle detected at module: cycle" in cycle.stderr, cycle.stderr
@@ -308,6 +371,7 @@ def bootstrap(root, repo, config_src):
     env = make_env(home, tools, state, {
         "ALATAR_PACMAN_CONF": str(conf),
         "PROTON_EMAIL": "smoke@example.test",
+        "FIXTURE_TAR_DIR": str(root / "tarballs"),
     })
     binary = home / ".alatar/bin/alatar"
 

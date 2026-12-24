@@ -110,6 +110,10 @@ bootcmd:
     mkdir -p /mnt/alatar
     mountpoint -q /mnt/alatar || \
         mount -t 9p -o ro,trans=virtio,version=9p2000.L,cache=none alatar /mnt/alatar
+    mkdir -p /mnt/pacache
+    mountpoint -q /mnt/pacache || \
+        mount -t 9p -o trans=virtio,version=9p2000.L,cache=none pacache /mnt/pacache
+    sed -i '/^DisableSandbox/d; /^CacheDir = \/mnt\/pacache/d' /etc/pacman.conf
     id arch >/dev/null 2>&1 || exit 0
     mkdir -p /mnt/alatar-seed
     mount -o ro LABEL=cidata /mnt/alatar-seed
@@ -149,6 +153,12 @@ bootcmd:
     AUTOLOGIN
         systemctl daemon-reload
         systemctl restart getty@tty1.service serial-getty@ttyS0.service || true
+    mkdir -p /var/cache/pacman/pkg /mnt/pacache/pakku /home/arch/.cache
+    cp -an /var/cache/pacman/pkg/*.pkg.tar.* /mnt/pacache/ 2>/dev/null || true
+    cp -an /mnt/pacache/*.pkg.tar.* /var/cache/pacman/pkg/ 2>/dev/null || true
+    if [ ! -e /home/arch/.cache/pakku ]; then
+        ln -sfn /mnt/pacache/pakku /home/arch/.cache/pakku
+    fi
     fi
 runcmd:
   - |
@@ -193,6 +203,8 @@ state=$(realpath -m -- "${ALATAR_VM_DIR:-$HOME/.alatar-arch-vm}")
     die "Set ALATAR_VM_DIR to a directory outside the shared Alatar checkout."
 
 mkdir -p -- "$state"
+pacache_dir=${ALATAR_VM_PACACHE:-$HOME/.cache/alatar/vm-pacache}
+mkdir -p -- "$pacache_dir"
 exec 9>>"$state/vm.lock"
 flock -n 9 || die "This Arch VM is already in use."
 
@@ -213,6 +225,11 @@ if [[ $action == snapshot ]]; then
     cp -- vars.fd vars.clean.fd || die "Could not save vars.clean.fd."
     printf '%s\n' "Snapshot 'clean' saved. ./arch-vm fresh will revert to this state, discarding guest changes made since."
     exit 0
+fi
+
+if [[ $action == start && -f seed.iso ]]; then
+    build_seed
+    mv -f -- seed.iso.next seed.iso
 fi
 
 command -v qemu-system-x86_64 >/dev/null || die "Install qemu-system-x86_64."
@@ -288,12 +305,15 @@ printf '%s\n' 'VM auto-logs in as arch. The live checkout is at /mnt/alatar.' \
     '  sudo mkdir -p /mnt/alatar && sudo mount -t 9p -o ro,trans=virtio,version=9p2000.L,cache=none alatar /mnt/alatar'
 exec qemu-system-x86_64 \
     -name alatar-test -machine q35 "${acceleration[@]}" \
-    -m "${ALATAR_VM_RAM:-4096}" -smp "${ALATAR_VM_CPUS:-4}" \
+    -m "${ALATAR_VM_RAM:-16384}" -smp "${ALATAR_VM_CPUS:-4}" \
     -drive "if=pflash,unit=0,format=raw,readonly=on,file=${firmware//,/,,}" \
     -drive if=pflash,unit=1,format=raw,file=vars.fd \
     -drive if=virtio,format=qcow2,file=disk.qcow2 \
     -drive media=cdrom,format=raw,readonly=on,file=seed.iso \
     -nic user,model=virtio-net-pci \
+    -device virtio-rng-pci \
     -fsdev "local,id=alatar,path=${repo//,/,,},security_model=none,readonly=on" \
     -device virtio-9p-pci,fsdev=alatar,mount_tag=alatar,bus=pcie.0,addr=0x10 \
+    -fsdev "local,id=pacache,path=${pacache_dir//,/,,},security_model=none" \
+    -device virtio-9p-pci,fsdev=pacache,mount_tag=pacache,bus=pcie.0,addr=0x11 \
     -vga virtio -display "${ALATAR_VM_DISPLAY:-gtk}" -serial mon:stdio
