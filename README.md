@@ -3,6 +3,19 @@
 Shell module runner: installs modules from plain task files, in
 dependency order, skipping work already done.
 
+## Workspace
+
+Alatar is the install system for a sibling-checkout workspace:
+[ellipse](https://github.com/dneumann42/ellipse) (UI framework,
+pinned at v0.2.0) with [plugnim](https://github.com/dneumann42/plugnim)
+(plugin system, v0.2.0), this repo,
+[alatar_bar](https://github.com/dneumann42/alatar_bar) (sway bar),
+[gothivania](https://github.com/dneumann42/gothivania) and
+[Koral](https://github.com/dneumann42/Koral). Every pin and the
+system packages needed on a fresh machine are listed in ellipse's
+[DEPENDENCIES.md](https://github.com/dneumann42/ellipse/blob/v0.2.0/DEPENDENCIES.md);
+its `tools/bootstrap-workspace.sh` clones the pinned siblings.
+
 ## Layout
 
 - `bin/alatar` — entry point; sources the libraries below.
