@@ -270,7 +270,7 @@ prefix=~/.local/share/fixture-$version
     st = tool_state(state)
     assert {"fixture-core", "fixture-two", "fixture-desktop"} <= set(st["packages"]), st
     calls = tool_log(state)
-    assert privileged(calls, ["pacman", "-S", "--needed", "--noconfirm", "--", "fixture-core"]), calls
+    assert privileged(calls, ["pacman", "-S", "--needed", "--noprogress", "--noconfirm", "--", "fixture-core"]), calls
     pakku_args = ["pakku", "-S", "--needed", "--noconfirm",
                   "--assume-installed", "scenefx0.5", "--assume-installed", "sway=1:1.12-4", "--"]
     assert pakku_args + ["fixture-two"] in calls, calls

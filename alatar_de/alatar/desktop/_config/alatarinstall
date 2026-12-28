@@ -1,0 +1,3 @@
+#!/bin/sh
+# Full-system install from the seeded checkout (~/.alatar).
+exec "$HOME/.alatar/bin/alatar" install "$@"

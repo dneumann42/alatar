@@ -1,0 +1,12 @@
+link=../_config/bash
+to=~/.config/bash
+link=../_config/sway
+to=~/.config/sway
+link=../bash/profile
+to=~/.profile
+link=../bash/profile
+to=~/.bash_profile
+link=../_config/bash/bashrc
+to=~/.bashrc
+link=../_config/alatarinstall
+to=~/alatarinstall

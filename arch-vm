@@ -15,7 +15,7 @@ case "${1:-start}" in
             '' \
             'The live checkout is shared read-only at /mnt/alatar in the guest.' \
             'The seed installs it at ~/.alatar and the config tree (ALATAR_VM_CONFIG_DIR,' \
-            'default ~/.config/alatar2) at ~/.alatar2, linked as ~/.config/alatar.' \
+            'default the vendored alatar_de/alatar) at ~/.alatar2, linked as ~/.config/alatar.' \
         exit 0 ;;
     *) printf 'Unknown command: %s\n' "$1" >&2; exit 2 ;;
 esac
@@ -83,7 +83,7 @@ build_seed() {
         fi
     done < checkout.list | tar -C "$repo" -cf seed/alatar.tar --null -T -
 
-    config_src=${ALATAR_VM_CONFIG_DIR:-$HOME/.config/alatar2}
+    config_src=${ALATAR_VM_CONFIG_DIR:-$repo/alatar_de/alatar}
     if [[ -d $config_src ]]; then
         tar -cf seed/config.tar --transform "s|^$(basename -- "$config_src")|.alatar2|" \
             -C "$(dirname -- "$config_src")" "$(basename -- "$config_src")"
@@ -177,6 +177,9 @@ runcmd:
         runuser -u arch -- tar -xf /mnt/alatar-seed/config.tar -C /home/arch
         ln -sfn ../.alatar2 /home/arch/.config/alatar
         chown -h arch:arch /home/arch/.config/alatar
+    fi
+    if [ -e /home/arch/.alatar2/desktop/_config/alatarinstall ]; then
+        runuser -u arch -- ln -sfn /home/arch/.alatar2/desktop/_config/alatarinstall /home/arch/alatarinstall
     fi
     printf '%s' "$sum" > "$stamp"
     mkdir -p /etc/systemd/system/getty@tty1.service.d
@@ -300,7 +303,7 @@ fi
 
 printf '%s\n' 'VM auto-logs in as arch. The live checkout is at /mnt/alatar.' \
     'Serial console is this terminal (host scrollback works; Ctrl-A c toggles monitor).' \
-    'Run ~/.alatar/bin/alatar install in this terminal when it autologins.' \
+    'Run ~/alatarinstall in this terminal when it autologins (sudo password: arch).' \
     'For an older guest, mount it with:' \
     '  sudo mkdir -p /mnt/alatar && sudo mount -t 9p -o ro,trans=virtio,version=9p2000.L,cache=none alatar /mnt/alatar'
 exec qemu-system-x86_64 \

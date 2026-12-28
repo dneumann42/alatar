@@ -86,14 +86,20 @@ function module_exec_packages {
                 ;;
         esac
     done
+    # Sync+upgrade first when anything pacman-based is pending: a stale
+    # local database references package versions the mirrors have already
+    # dropped (404s), and installing against it would be a partial upgrade.
+    if ((${#pacman_pkgs[@]} || ${#pacman_re[@]} || ${#pakku_pkgs[@]} || ${#pakku_re[@]} || ${#aur_boot[@]})); then
+        _sudo pacman -Syu --noprogress --noconfirm < <(yes) || return 1
+    fi
     if ((${#pacman_pkgs[@]})); then
-        _sudo pacman -S --needed --noconfirm -- "${pacman_pkgs[@]}" < <(yes) || return 1
+        _sudo pacman -S --needed --noprogress --noconfirm -- "${pacman_pkgs[@]}" < <(yes) || return 1
     fi
     for name in "${pacman_re[@]}"; do
-        if ! _sudo pacman -S --noconfirm -- "$name" < <(yes); then
+        if ! _sudo pacman -S --noprogress --noconfirm -- "$name" < <(yes); then
             _sudo pacman -R --noconfirm "$name" </dev/null >/dev/null 2>&1 || true
             _sudo rm -rf -- /var/lib/pacman/local/"$name"-*
-            _sudo pacman -S --overwrite '*' --noconfirm -- "$name" < <(yes) || return 1
+            _sudo pacman -S --overwrite '*' --noprogress --noconfirm -- "$name" < <(yes) || return 1
         fi
     done
     for i in "${aur_boot[@]}"; do
@@ -112,9 +118,9 @@ function module_exec_packages {
             return 1
         fi
         if [[ ${_pkg_nodeps[i]} == 1 ]]; then
-            _sudo pacman -U --nodeps --noconfirm -- "${built[@]}" < <(yes) || { rm -rf -- "$dir"; return 1; }
+            _sudo pacman -U --nodeps --noprogress --noconfirm -- "${built[@]}" < <(yes) || { rm -rf -- "$dir"; return 1; }
         else
-            _sudo pacman -U --noconfirm -- "${built[@]}" < <(yes) || { rm -rf -- "$dir"; return 1; }
+            _sudo pacman -U --noprogress --noconfirm -- "${built[@]}" < <(yes) || { rm -rf -- "$dir"; return 1; }
         fi
         rm -rf -- "$dir"
     done

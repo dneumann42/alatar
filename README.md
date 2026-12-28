@@ -71,6 +71,13 @@ must never be wrapped.
     make test   # hermetic smoke harness (fake pacman/pakku/systemd, sandbox HOME)
     make vm     # boot a plain Arch VM; config seed bootstraps it
 
+The VM seeds the vendored template config (`alatar_de/alatar/` —
+vanilla sway + foot + wmenu + swaybar) at guest `~/.alatar2`, linked
+as `~/.config/alatar`. Set `ALATAR_VM_CONFIG_DIR` to override (e.g.
+your personal `~/.config/alatar2`). In the guest, `~/alatarinstall`
+runs the full install end to end (the packages task syncs pacman when
+installs are pending); tty1 then auto-starts sway.
+
 The smoke harness mounts this checkout at `$HOME/.alatar` and a copy of
 `~/.config/alatar2` at `$HOME/.config/alatar` in a sandbox HOME, then
 proves the whole module tree runs end to end there.
